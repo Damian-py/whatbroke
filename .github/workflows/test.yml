@@ -1,0 +1,23 @@
+# Runs the tests on real Windows, macOS and Linux machines when this folder is on GitHub.
+name: test
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        python: ["3.8", "3.13"]
+        exclude:
+          - {os: macos-latest, python: "3.8"}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ matrix.python }}"}
+      - run: python tests.py
+      - run: python whatbroke.py snap
+      - run: python whatbroke.py why any

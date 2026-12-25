@@ -40,6 +40,7 @@ Other commands: `good` (mark "all works now"), `diff`, `list`, `demo`, `schedule
 ## Test status
 
 `python tests.py` checks 18 made-up breakages on all three systems, hidden among 60+ harmless changes.
-Every push runs on real Windows, macOS and Linux machines at GitHub. There, `break_it.py` breaks something
+Every push runs on real Windows and Linux machines at GitHub. The macOS jobs are set up, but have not
+run yet (no free Mac at GitHub so far), so treat macOS as untested. On those machines, `break_it.py` breaks something
 on purpose and checks that whatbroke names the cause. Those machines have no wifi, so broken wifi on a real
 Windows or Mac laptop is still untested. If you try it, please open an issue and say what it told you.

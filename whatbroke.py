@@ -383,21 +383,29 @@ def meaningful(sec, old, new):
     if sec == "boot time": return (new or 0) - (old or 0) >= 2 and (new or 0) > 1.5 * (old or 0)
     return True
 
+def num(x):
+    """A number, or None. A damaged or hand-edited snapshot must never crash the tool."""
+    if isinstance(x, bool) or not isinstance(x, (int, float, str)): return None
+    try: return float(x)
+    except (TypeError, ValueError): return None
+
 def compare(a, b):
     """Returns (changes, sections that could not be compared)."""
     out, blind = [], []
     for sec in sorted(set(a["sections"]) | set(b["sections"])):
         A, B = a["sections"].get(sec), b["sections"].get(sec)
-        if A is None or B is None:
+        if not isinstance(A, dict) or not isinstance(B, dict):
             blind.append(sec); continue
-        for k in sorted(set(A) | set(B)):
+        for k in sorted(set(A) | set(B), key=str):
             if "%s.%s" % (sec, k) in QUIET: continue
             old, new = A.get(k), B.get(k)
             if sec == "state":
                 if old is None or new is None: continue        # unknown is not a change
-                if k == "boot_seconds" and abs(new - old) < max(5, .4 * old): continue
-                if k == "disk_used_percent" and (new < 95 or new - old < 2): continue
-                if k == "sound_volume" and new > 0: continue
+                o, n = num(old), num(new)
+                if k in ("boot_seconds", "disk_used_percent", "sound_volume") and (o is None or n is None): continue
+                if k == "boot_seconds" and abs(n - o) < max(5, .4 * o): continue
+                if k == "disk_used_percent" and (n < 95 or n - o < 2): continue
+                if k == "sound_volume" and n > 0: continue
             if sec == "service" and old in ("Auto, Stopped", "Auto, Start Pending") and new == "Auto, Running": continue   # Windows is still waking up
             if meaningful(sec, old, new): out.append(Change(sec, k, old, new))
     return out, blind
@@ -447,7 +455,7 @@ def right_now(topic, s):
         if topic == "sound" and st.get("sound_device") == "no": out.append(("The computer does not see any sound device.", "This is a missing driver or broken hardware. Changes below may show which.", None))
         if st.get("sound_output") == "auto_null": out.append(("Sound goes to a dummy output, not to a real device.", "The sound driver did not load. Changes below may show why.", None))
         stopped(("audiosrv", "audioendpointbuilder"), "sound")
-    if st.get("disk_used_percent", 0) >= 98: out.append(("The system disk is %s%% full. That can break almost anything." % st["disk_used_percent"], "Free some space.", "disk_used_percent"))
+    if (num(st.get("disk_used_percent")) or 0) >= 98: out.append(("The system disk is %s%% full. That can break almost anything." % st["disk_used_percent"], "Free some space.", "disk_used_percent"))
     return out
 
 # ==================================================================== who did it?
@@ -470,6 +478,23 @@ WEIGHT = {"kernel": 3.0, "system": 3.0, "driver": 2.6, "device problem": 2.6, "s
 CORE = {"kernel": "wifi, sound and startup all depend on the kernel", "system": "a system update replaces drivers and settings", "update": "a system update can replace drivers and settings"}
 DULL = re.compile(r"-dev\b|-doc\b|-dbg|-headers|^package: (fonts-|python3-|perl|ruby|golang|language-pack|libreoffice|texlive)|theme|wallpaper|locale|-l10n|dictionar", re.I)
 KPKG = re.compile(r"^(linux-(image|modules|headers|tools|generic|libc)|kernel(-|$)|linux(-lts|-zen|-hardened)?$)")
+# Changes that sit there doing nothing until the computer starts again.
+SLEEPS_UNTIL_BOOT = re.compile(r"modprobe\.d|modules-load|/etc/fstab|crypttab|initramfs|dracut|mkinitcpio|grub|^boot option:|^kernel:|^startup:|^config:.*(systemd/system|rc\.local|environment)", re.I)
+ONOFF = re.compile(r"enabled|disabled|masked|^auto|^manual|^demand|^boot|^system", re.I)
+
+def boot_of(s): return s["sections"].get("state", {}).get("boot_id")
+
+def restarted(a, b):
+    """Did the computer restart between these two snapshots? None = cannot tell."""
+    x, y = boot_of(a), boot_of(b)
+    return None if x is None or y is None else x != y
+
+def sleeps_until_boot(c):
+    """Would this change only take effect after a restart?"""
+    name = "%s: %s" % (c.section, c.key)
+    if SLEEPS_UNTIL_BOOT.search(name): return True
+    # a service switched on or off keeps running as it is until the next start
+    return c.section in ("service", "user service") and bool(ONOFF.search(str(c.old))) and bool(ONOFF.search(str(c.new)))
 
 def rank(topic, changes, snaps, base, now):
     """Score each change: is it about the topic, how central is it, and did it happen right before things broke?"""
@@ -478,6 +503,11 @@ def rank(topic, changes, snaps, base, now):
     last_good = max(seen_good or [base["time"]])
     first_bad = min([s["time"] for s in between if s["time"] > last_good and health(topic, s) is False] or [now["time"]])
     known = bool(seen_good) and health(topic, now) is False     # we saw it work, and we see it broken
+    # Did a restart happen at the moment things went bad? Then everything that was waiting
+    # for a restart took effect at once, so "it changed right then" singles nobody out.
+    at_bad = [s for s in between if s["time"] == first_bad]
+    before_bad = [s for s in between if s["time"] < first_bad]
+    boot_broke = bool(at_bad and before_bad) and restarted(before_bad[-1], at_bad[0]) is True
     chip = str(now["sections"].get("state", {}).get("wifi_driver") or base["sections"].get("state", {}).get("wifi_driver") or "").lower() if topic == "wifi" else ""
     new_kernel = any(c.section == "kernel" for c in changes)
     errors = " ".join(c.key.lower() for c in changes if c.section == "log")
@@ -501,9 +531,14 @@ def rank(topic, changes, snaps, base, now):
         if c.section in ("driver", "service", "user service", "device problem") and re.search(r"NO DRIVER|failed|Stopped|Disabled|masked", str(c.new)): score *= 2; c.why.append("it is not working now")
         elif c.section == "driver" and c.new is None: score *= 1.5; c.why.append("it is missing now")
         if flips > 2 and flips / chances > .3: score *= .3; c.why.append("but it changes often, so it is less suspicious")
+        waited = boot_broke and sleeps_until_boot(c) and c.by is not None and c.by <= first_bad
+        if waited: score *= 1.7; c.why.append("it only takes effect after a restart, and the computer restarted right when the trouble began")
         if known and c.after is not None and c.by is not None:
             if c.after >= first_bad: score *= .1; c.why.append("but it changed after the trouble began")
-            elif c.by == first_bad and len(between) > 2: score *= 1.6; c.why.append("it changed right when the trouble began")
+            elif c.by == first_bad and len(between) > 2:
+                # at a restart everything queued takes effect at once, so timing names no one
+                score *= 1.15 if boot_broke else 1.6
+                c.why.append("it changed at the restart, with everything else" if boot_broke else "it changed right when the trouble began")
         word = re.sub(r"[^a-z0-9_]", " ", c.key.lower()).split()
         if errors and any(len(w) > 4 and w in errors for w in word) and c.section != "module": score *= 1.3; c.why.append("new error messages mention it")
         c.score = score; suspects.append(c)
@@ -549,6 +584,15 @@ def parse_since(text, now=None):
     try: return dt.datetime.strptime(t, "%Y-%m-%d").timestamp()
     except ValueError: raise SystemExit("I do not understand --since %s. Try 3d, 12h, yesterday, monday or 2026-12-20." % text)
 
+def widen_for_restart(chosen, old, now):
+    """A change made before a restart only bites after it. If the computer restarted since the
+    snapshot we picked, go back to the start of that run, or the guilty change stays invisible."""
+    if restarted(chosen, now) is not True: return chosen, ""
+    same_run = [s for s in old if boot_of(s) == boot_of(chosen)]
+    first = same_run[0] if same_run else chosen
+    if first["time"] >= chosen["time"]: return chosen, ""
+    return first, " and the computer restarted since, so I went back to the start of that run"
+
 def pick_base(topic, old, now, since=None):
     """Which earlier snapshot was still fine? Returns (snapshot, reason)."""
     if not old: return None, ""
@@ -556,11 +600,14 @@ def pick_base(topic, old, now, since=None):
         before = [s for s in old if s["time"] <= since]
         return (before[-1] if before else old[0]), "you asked for it" if before else "the oldest one I have"
     if topic == "boot":
-        sec = now["sections"].get("state", {}).get("boot_seconds")
-        fast = [s for s in old if sec and (b := s["sections"].get("state", {}).get("boot_seconds")) and sec > b * 1.4 and sec - b >= 5]
-        if fast: return fast[-1], "starting up was faster then (%s s, now %s s)" % (fast[-1]["sections"]["state"]["boot_seconds"], sec)
+        sec = num(now["sections"].get("state", {}).get("boot_seconds"))
+        fast = [s for s in old if sec and (b := num(s["sections"].get("state", {}).get("boot_seconds"))) and sec > b * 1.4 and sec - b >= 5]
+        if fast: return fast[-1], "starting up was faster then (%s s, now %s s)" % (fast[-1]["sections"]["state"]["boot_seconds"], now["sections"]["state"]["boot_seconds"])
     ok = [s for s in old if s.get("good") or health(topic, s)]
-    if health(topic, now) is False and ok: return ok[-1], "you marked it good" if ok[-1].get("good") else "%s worked then" % topic
+    if health(topic, now) is False and ok:
+        why = "you marked it good" if ok[-1].get("good") else "%s worked then" % topic
+        pick, extra = widen_for_restart(ok[-1], old, now)
+        return pick, why + extra
     good = [s for s in old if s.get("good")]
     if good: return good[-1], "you marked it good"
     day = [s for s in old if now["time"] - s["time"] >= 20 * HOUR]

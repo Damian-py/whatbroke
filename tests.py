@@ -180,6 +180,71 @@ class NoWifiCard(unittest.TestCase):
         ask = lambda topic, card: len(w.right_now(topic, {"sections": {"state": {"wifi_adapter": card}, "service": {"WlanSvc": "Auto, Stopped"}}}))
         self.assertEqual((ask("any", "no"), ask("any", "yes")), (0, 1)); self.assertGreaterEqual(ask("wifi", "no"), 1)
 
+class AfterARestart(unittest.TestCase):
+    """The classic case: you change something on Monday, it does nothing, you restart on
+    Thursday and wifi is dead. The guilty change sits BEFORE the last snapshot where wifi
+    still worked, so a plain last-good comparison cannot see it at all."""
+    def build(self, guilty_step=3, boot_id=True, osname="linux"):
+        snaps = world(osname, "wifi", "package", "unused-key", None, None, {}, 7)
+        for i, s in enumerate(snaps):
+            sec = s["sections"]
+            sec["module"]["iwlwifi"] = "in use"
+            if boot_id: sec["state"]["boot_id"] = "run-A" if i < 6 else "run-B"
+            sec["state"].update(wifi_adapter="yes", wifi_radio="on", wifi_link="up", internet_route="yes")
+            if i >= guilty_step: sec["config"]["/etc/modprobe.d/blacklist.conf"] = "blacklist iwlwifi"
+            if i >= 6:                                   # the restart: now the blacklist bites
+                sec["module"].pop("iwlwifi", None)
+                sec["state"].update(wifi_adapter="no", wifi_link="down", internet_route="no")
+                sec["package"]["network-manager"] = "1.54"      # innocent, lands at the same moment
+        return snaps
+    def test_guilty_change_before_the_restart_is_found(self):
+        snaps = self.build()
+        base, reason = w.pick_base("wifi", snaps[:-1], snaps[-1])
+        self.assertLess(base["time"], snaps[5]["time"], "window was not widened past the restart")
+        self.assertIn("restarted", reason)
+        _, sus, _ = suspects("wifi", snaps)
+        self.assertEqual((sus[0].section, sus[0].key), ("config", "/etc/modprobe.d/blacklist.conf"))
+        self.assertIn("restart", " ".join(sus[0].why))
+    def test_innocent_change_at_the_restart_does_not_win(self):
+        sus = suspects("wifi", self.build())[1]
+        top = [(c.section, c.key) for c in sus]
+        self.assertLess(top.index(("package", "network-manager")), 99)
+        self.assertGreater(top.index(("package", "network-manager")), 0, "innocent package must not be first")
+    def test_without_a_boot_id_nothing_changes(self):
+        """Old snapshots and systems where boot_id could not be read must behave as before."""
+        snaps = self.build(boot_id=False)
+        base, reason = w.pick_base("wifi", snaps[:-1], snaps[-1])
+        self.assertEqual(base["time"], snaps[5]["time"]); self.assertNotIn("restarted", reason)
+    def test_no_restart_means_no_boost(self):
+        """Same guilty file, but no restart: it must not get the restart reason."""
+        snaps = self.build(guilty_step=6)
+        for s in snaps: s["sections"]["state"]["boot_id"] = "run-A"
+        sus = suspects("wifi", snaps)[1]
+        self.assertNotIn("restart", " ".join(w for c in sus for w in c.why))
+
+class DamagedSnapshot(unittest.TestCase):
+    """A hand-edited or half-written snapshot must never crash the tool."""
+    def test_junk_values_do_not_crash(self):
+        snaps = world(*CASES[0], 2)
+        bad = {"disk_used_percent": "not a number", "sound_volume": None, "boot_seconds": "slow",
+               "wifi_link": ["up"], "sound_muted": {"x": 1}}
+        snaps[-1]["sections"]["state"].update(bad)
+        snaps[-1]["sections"]["package"]["weird \u2603 name"] = "\u2764" * 50
+        snaps[-1]["sections"]["config"]["/etc/" + "y" * 400] = "z"
+        real = w.OS
+        try:
+            w.OS = "linux"
+            for topic in w.TOPICS: self.assertTrue(w.report(topic, snaps[:-1], snaps[-1]))
+        finally: w.OS = real
+    def test_section_that_is_not_a_dict_is_blind_not_a_crash(self):
+        a, b = copy.deepcopy(self.snaps[0]), copy.deepcopy(self.snaps[0])
+        b["sections"]["package"] = "broken"
+        ch, blind = w.compare(a, b); self.assertEqual((ch, blind), ([], ["package"]))
+    def setUp(self): self.snaps = world(*CASES[0], 1)
+    def test_num(self):
+        self.assertEqual([w.num(x) for x in (5, "5", 5.5, "5.5", None, "x", [1], True)],
+                         [5.0, 5.0, 5.5, 5.5, None, None, None, None])
+
 class ThisComputer(unittest.TestCase):
     def test_real_snapshot(self):
         a, b = w.take(), w.take()

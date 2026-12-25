@@ -40,6 +40,6 @@ Other commands: `good` (mark "all works now"), `diff`, `list`, `demo`, `schedule
 ## Test status
 
 `python tests.py` checks 18 made-up breakages on all three systems, hidden among 60+ harmless changes.
-Only Linux has been run on a real computer so far. The Windows script ran against fake Windows commands,
-and the macOS parts were only checked with sample text. `.github/workflows/test.yml` runs everything on
-real Windows and Mac machines if you put this folder on GitHub.
+Every push runs on real Windows, macOS and Linux machines at GitHub. There, `break_it.py` breaks something
+on purpose and checks that whatbroke names the cause. Those machines have no wifi, so broken wifi on a real
+Windows or Mac laptop is still untested. If you try it, please open an issue and say what it told you.

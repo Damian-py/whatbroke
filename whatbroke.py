@@ -2,7 +2,7 @@
 """whatbroke - it worked yesterday. What changed?
 
   whatbroke snap            take a snapshot of this computer now
-  whatbroke wifi           find what most likely broke it (also: sound, boot, any)
+  whatbroke wifi            find what most likely broke it (also: sound, boot, any)
   whatbroke good            mark this moment as "everything works"
   whatbroke diff            show every change (add --since 3d)
   whatbroke list            show saved snapshots
@@ -398,6 +398,7 @@ def compare(a, b):
                 if k == "boot_seconds" and abs(new - old) < max(5, .4 * old): continue
                 if k == "disk_used_percent" and (new < 95 or new - old < 2): continue
                 if k == "sound_volume" and new > 0: continue
+            if sec == "service" and old in ("Auto, Stopped", "Auto, Start Pending") and new == "Auto, Running": continue   # Windows is still waking up
             if meaningful(sec, old, new): out.append(Change(sec, k, old, new))
     return out, blind
 

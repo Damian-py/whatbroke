@@ -169,6 +169,12 @@ class Schedule(unittest.TestCase):
                 w.OS = "windows"; w.schedule("on"); c = next(c for c in calls if "/Create" in c); self.assertTrue(c[-1].endswith('"/a b/50% $x/whatbroke.py" snap --quiet')); w.schedule("off")
             finally: w.OS = real
 
+class WindowsWakingUp(unittest.TestCase):
+    def test_service_that_starts_is_no_change_but_one_that_stops_is(self):
+        snap = lambda v: {"sections": {"service": {"DPS": v}}}
+        self.assertEqual(w.compare(snap("Auto, Stopped"), snap("Auto, Running"))[0], [])
+        self.assertEqual(len(w.compare(snap("Auto, Running"), snap("Auto, Stopped"))[0]), 1)
+
 class ThisComputer(unittest.TestCase):
     def test_real_snapshot(self):
         a, b = w.take(), w.take()

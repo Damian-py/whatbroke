@@ -11,13 +11,17 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-latest]
         python: ["3.8", "3.13"]
         exclude:
-          - {os: macos-latest, python: "3.8"}
+          - {os: macos-latest, python: "3.8"}     # no Python 3.8 for these newer systems
+          - {os: ubuntu-latest, python: "3.8"}
+        include:
+          - {os: ubuntu-22.04, python: "3.8"}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: {python-version: "${{ matrix.python }}"}
       - run: python tests.py
       - run: python whatbroke.py snap
       - run: python whatbroke.py why any
+      - run: python break_it.py      # break the machine for real, then ask who did it

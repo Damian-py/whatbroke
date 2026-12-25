@@ -8,20 +8,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        # macos-latest (Apple Silicon) is left out on purpose: this account never gets one,
+        # so the job sat for 15 minutes and then failed, marking every push red.
+        # macos-15-intel does get picked up, so macOS is still tested here.
+        os: [windows-latest, ubuntu-latest]
         python: ["3.8", "3.13"]
         exclude:
-          - {os: macos-latest, python: "3.8"}     # no Python 3.8 for these newer systems
-          - {os: ubuntu-latest, python: "3.8"}
+          - {os: ubuntu-latest, python: "3.8"}    # no Python 3.8 for this newer system
         include:
           - {os: ubuntu-22.04, python: "3.8"}
           - {os: macos-15-intel, python: "3.13"}
     runs-on: ${{ matrix.os }}
-    # GitHub gives this account no free Mac: those jobs are never picked up and fail
-    # after a long wait. Let them fail without turning the run red, so a red mark
-    # always means real broken code.
-    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
-    timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 5 || 15 }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

@@ -55,7 +55,7 @@ This needs `boot_id`, which it reads on all three systems. Without it, it works 
 
 `python tests.py` checks 18 made-up breakages on all three systems, hidden among 60+ harmless changes,
 plus the restart case below and damaged snapshot files.
-Every push runs on real Windows and Linux machines at GitHub. The macOS jobs are set up, but have not
-run yet (no free Mac at GitHub so far), so treat macOS as untested. On those machines, `break_it.py` breaks something
-on purpose and checks that whatbroke names the cause. Those machines have no wifi, so broken wifi on a real
-Windows or Mac laptop is still untested. If you try it, please open an issue and say what it told you.
+Every push runs on real Windows, Linux and Intel macOS machines at GitHub, where `break_it.py` breaks
+something on purpose and checks that whatbroke names the cause. Apple Silicon is not tested: GitHub never
+gives this account one of those machines. Those machines also have no wifi, so broken wifi on a real laptop
+is still untested. If you try it, please open an issue and say what it told you.

@@ -440,7 +440,7 @@ def right_now(topic, s):
             out.append(("The wifi radio is %s." % r, {"off by hardware switch": "Look for a wifi switch or an Fn key on the laptop.", "off by software": "Turn wifi on in the system menu, and turn airplane mode off.",
                         }.get(r, "Enable the wifi adapter in Settings > Network > Advanced network settings."), "wifi_radio"))
         elif topic == "wifi" and st.get("wifi_adapter") == "no": out.append(("The computer does not see any wifi adapter.", "This is a missing driver, a switched off device or broken hardware. Changes below may show which.", None))
-        stopped(("networkmanager", "wlansvc", "dhcp"), "network")
+        stopped(("networkmanager", "dhcp") if topic == "any" and st.get("wifi_adapter") == "no" else ("networkmanager", "wlansvc", "dhcp"), "network")   # no wifi card, no wifi alarm
     if topic in ("sound", "any"):
         if st.get("sound_muted") == "yes": out.append(("Sound is muted.", "Unmute it.", "sound_muted"))
         elif st.get("sound_volume") == 0: out.append(("The volume is at 0%.", "Turn it up.", "sound_volume"))

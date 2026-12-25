@@ -175,6 +175,11 @@ class WindowsWakingUp(unittest.TestCase):
         self.assertEqual(w.compare(snap("Auto, Stopped"), snap("Auto, Running"))[0], [])
         self.assertEqual(len(w.compare(snap("Auto, Running"), snap("Auto, Stopped"))[0]), 1)
 
+class NoWifiCard(unittest.TestCase):
+    def test_wifi_service_only_matters_with_a_card_or_when_asked(self):
+        ask = lambda topic, card: len(w.right_now(topic, {"sections": {"state": {"wifi_adapter": card}, "service": {"WlanSvc": "Auto, Stopped"}}}))
+        self.assertEqual((ask("any", "no"), ask("any", "yes")), (0, 1)); self.assertGreaterEqual(ask("wifi", "no"), 1)
+
 class ThisComputer(unittest.TestCase):
     def test_real_snapshot(self):
         a, b = w.take(), w.take()

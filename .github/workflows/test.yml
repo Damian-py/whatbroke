@@ -17,7 +17,11 @@ jobs:
           - {os: ubuntu-22.04, python: "3.8"}
           - {os: macos-15-intel, python: "3.13"}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # GitHub gives this account no free Mac: those jobs are never picked up and fail
+    # after a long wait. Let them fail without turning the run red, so a red mark
+    # always means real broken code.
+    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
+    timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 5 || 15 }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
